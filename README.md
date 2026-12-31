@@ -25,7 +25,7 @@ Add `?preview=open` to the address to see the page after the unlock, or `?previe
 - `js/scene.js`: camera angles (`VIEWS`) and sky colours of the rest, things that move
 - `js/island.js`: the island itself, block by block
 - `js/steps.js`: the way up. `PALETTES` in `js/bits.js` holds the blocks of every step, from the bottom to the top
-- `js/features.js`: the five live pictures under "Things we made for it". `js/mini.js` draws them. If a browser cannot, it shows `assets/img/f-*.webp`
+- `js/features.js`: the live pictures under "Things we made for it". `js/mini.js` draws them. If a browser cannot, it shows `assets/img/f-*.webp`
 - `assets/`: logo, font, screenshots, icons, block textures
 
 ## Credits
@@ -34,5 +34,5 @@ Add `?preview=open` to the address to see the page after the unlock, or `?previe
 - Shape of the land: `assets/worldgen.json` holds the terrain settings of Tectonic by Apollo (MIT, licence in `vendor/tectonic-LICENSE.txt`), with Jeepack's own `config/tectonic.json` applied. `js/worldgen.js` does the maths. If the pack changes Tectonic or its config, this file has to be made again.
 - Font: Jeepack Small Caps, made from the letters in Minecraft. It is a pixel font: keep every size a multiple of 8px
 - Lock on the hidden abilities: `icons/lock.png` from FTB Library. The question mark is Jeepack's own
-- Mining marker, constellations and the box in the ghost scene: Jeepack's own (Jeetils)
-- Block, item, player and Warden textures: Mojang. Not an official Minecraft product.
+- Constellations and the boss ghost box: Jeepack's own (Jeetils)
+- Block and player textures: Mojang. Not an official Minecraft product.

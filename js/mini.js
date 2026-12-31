@@ -3,7 +3,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { BITS } from './bits.js';
 
-export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export const ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
 export const rnd = (x, y = 0, s = 0) => { let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul((s | 0) + 11, 1597334677); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -36,59 +35,6 @@ export function matter(name, more = {}) {
   if (GLOW[name]) { m.emissive.set('#ffffff'); m.emissiveMap = m.map; m.emissiveIntensity = GLOW[name]; }
   return m;
 }
-export const cutout = (name, more) => matter(name, { alphaTest: 0.5, side: THREE.DoubleSide, ...more });
-
-// Many blocks of one kind in one go. list: [x, y, z, name]
-export function blocks(list) {
-  const g = new THREE.Group(), kinds = {}, box = new THREE.BoxGeometry(1, 1, 1), m = new THREE.Matrix4();
-  for (const b of list) (kinds[b[3]] ??= []).push(b);
-  for (const [name, all] of Object.entries(kinds)) {
-    const mats = name === 'grass_block_top' ? ['grass_block_side', 'grass_block_side', name, 'dirt', 'grass_block_side', 'grass_block_side'].map(n => matter(n)) : name === 'farmland_moist' ? ['dirt', 'dirt', name, 'dirt', 'dirt', 'dirt'].map(n => matter(n)) : matter(name);
-    const i = new THREE.InstancedMesh(box, mats, all.length), c = new THREE.Color();
-    all.forEach((b, k) => { i.setMatrixAt(k, m.makeTranslation(b[0], b[1], b[2])); i.setColorAt(k, c.setScalar((b[4] ?? 1) * (0.9 + rnd(b[0] * 7, b[1] * 5, b[2]) * 0.14))); });
-    i.castShadow = i.receiveShadow = true; g.add(i);
-  }
-  return g;
-}
-
-// A flat picture with the thickness of one pixel, like an item in the hand.
-export function item(name) {
-  const d = tileCanvas(name).getContext('2d').getImageData(0, 0, 16, 16).data, px = [], m = new THREE.Matrix4(), c = new THREE.Color();
-  for (let i = 0; i < 256; i++) if (d[i * 4 + 3] > 99) px.push(i);
-  const g = new THREE.InstancedMesh(new THREE.BoxGeometry(1 / 16, 1 / 16, 1 / 16), new THREE.MeshLambertMaterial(), px.length);
-  px.forEach((p, k) => { g.setMatrixAt(k, m.makeTranslation((p % 16 - 7.5) / 16, (7.5 - (p >> 4)) / 16, 0)); g.setColorAt(k, c.setRGB(d[p * 4] / 255, d[p * 4 + 1] / 255, d[p * 4 + 2] / 255, THREE.SRGBColorSpace)); });
-  g.castShadow = true;
-  return g;
-}
-
-// Bits that fly off a block and fall.
-export function chips(scene, name, n = 60, size = 0.09) {
-  const geo = new THREE.BoxGeometry(size, size, size), uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.25 + 0.3, uv.getY(i) * 0.25 + 0.4);
-  const mesh = new THREE.InstancedMesh(geo, matter(name, { alphaTest: 0.1 }), n), all = [...Array(n)].map(() => ({ p: V(0, -99, 0), v: V(), life: 0, r: 0 })), o = new THREE.Object3D();
-  let next = 0;
-  mesh.frustumCulled = false; mesh.castShadow = true; scene.add(mesh);
-  return {
-    burst(x, y, z, count, speed = 2, spread = 0.4, up = 1.5) {
-      while (count--) { const b = all[next = (next + 1) % n], q = () => Math.random() - 0.5; b.p.set(x + q() * spread * 2, y + q() * spread * 2, z + q() * spread * 2); b.v.set(q() * speed, q() * speed + up, q() * speed + speed * 0.4); b.life = 0.5 + Math.random() * 0.6; b.r = Math.random() * 6; }
-    },
-    tick(dt, floor = -99) {
-      all.forEach((b, i) => {
-        if (b.life > 0) { b.life -= dt; b.v.y -= 9 * dt; b.p.addScaledVector(b.v, dt); if (b.p.y < floor) { b.p.y = floor; b.v.multiplyScalar(0.3); b.v.y = 0; } }
-        o.position.copy(b.p); o.rotation.set(b.r, b.r * 2, 0); o.scale.setScalar(b.life > 0 ? Math.min(1, b.life * 5) : 0.0001); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-    },
-  };
-}
-
-export function sun(scene, colour, power, at, size, map = 1024) {
-  const l = new THREE.DirectionalLight(colour, power); l.position.set(...at); l.castShadow = true; l.shadow.mapSize.set(map, map);
-  Object.assign(l.shadow.camera, { left: -size, right: size, top: size, bottom: -size, near: 0.1, far: size * 8 }); l.shadow.bias = -0.0008; l.shadow.normalBias = 0.02; l.shadow.radius = 3;
-  scene.add(l, l.target);
-  return l;
-}
-
 // ---- the shared renderer ----
 let gl, bw = 0, bh = 0, dead = false;
 const shows = [];

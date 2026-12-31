@@ -121,13 +121,11 @@ main, footer { position: relative; }
 .made article:nth-of-type(even) { grid-template-columns: 1fr 1.7fr; }
 .made article:nth-of-type(even) canvas { order: 1; }
 .made canvas { width: 100%; aspect-ratio: 16 / 9; background: #0c0f13 center / cover no-repeat; cursor: crosshair; touch-action: pan-y; }
-.made [data-show="mining"] { background-image: url(../assets/img/f-mining.webp); }
-.made [data-show="foraging"] { background-image: url(../assets/img/f-foraging.webp); }
 .made [data-show="stargazing"] { background-image: url(../assets/img/f-stargazing.webp); }
-.made [data-show="ghosts"] { background-image: url(../assets/img/f-ghosts.webp); }
 .made [data-show="book"] { background-image: url(../assets/img/f-book.webp); }
-.made [data-show="mining"] { cursor: none; }
-.made [data-show="foraging"], .made [data-show="book"] { cursor: pointer; }
+.made [data-show="book"] { cursor: pointer; }
+.made [data-show="ghosts"] { aspect-ratio: 16 / 8; background: none; cursor: default; }
+.made .words, .made .words:nth-of-type(n) { grid-template-columns: 1fr 1fr; align-items: start; }
 .made article p { margin-top: 12px; color: #d3dadb; max-width: 30rem; }
 .made article .tip { color: var(--soft); margin-top: 20px; }
 
@@ -241,7 +239,8 @@ footer p { max-width: 50rem; }
   .steps { grid-template-columns: 1fr; row-gap: 0; align-items: stretch; }
   .steps li { display: grid; grid-template-columns: 96px 1fr; gap: 20px; }
   .steps li:nth-child(n) > div:first-child { padding: 18px var(--side) 22px 0; order: 1; }
-  .made article, .made article:nth-of-type(even) { grid-template-columns: 1fr; gap: 18px; }
+  .made article, .made article:nth-of-type(n) { grid-template-columns: 1fr; gap: 18px; }
+  .made .words:nth-of-type(n) { grid-template-columns: 1fr; gap: 40px; }
   .made article:nth-of-type(even) canvas { order: 0; }
   .made canvas { width: calc(100% + 2 * var(--side)); margin-inline: calc(var(--side) * -1); aspect-ratio: 4 / 3; }
   .tabs { gap: 5px; margin-inline: -8px; }
