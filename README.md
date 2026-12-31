@@ -28,6 +28,12 @@ Add `?preview=open` to the address to see the page after the unlock, or `?previe
 - `js/features.js`: the live pictures under "Things we made for it". `js/mini.js` draws them. If a browser cannot, it shows `assets/img/f-*.webp`
 - `assets/`: logo, font, screenshots, icons, block textures
 
+## Speed
+
+- `SHARP` in `js/scene.js`: the picture gets a little less sharp on its own if a device stays under about 50 frames a second
+- `prepare` in the same file gets the island ready while you are still on the walk, so the page does not stop when you scroll there
+- The 3D scene stops wherever the page covers it. The list is `covers` in `js/main.js`
+
 ## Credits
 
 - 3D: three.js (MIT, licence in `vendor/`)

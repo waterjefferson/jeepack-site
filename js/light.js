@@ -6,7 +6,7 @@ const VERT = 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.x
 const HAND = `uniform vec2 hand; uniform float handR, asp;
   float open(vec2 p){ vec2 d = (p - hand) * vec2(asp, 1.); return smoothstep(handR * .55, handR, length(d)); }`;
 
-export function makeLight(renderer) {
+export function makeLight(renderer, phone = false) {
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), sc = new THREE.Scene();
   quad.frustumCulled = false; sc.add(quad);
   const rt = (o = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
@@ -27,7 +27,7 @@ export function makeLight(renderer) {
       vec3 r = pos(u + vec2(px.x, 0.)) - P, l = P - pos(u - vec2(px.x, 0.)), t = pos(u + vec2(0., px.y)) - P, b = P - pos(u - vec2(0., px.y));
       vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(t.z) < abs(b.z) ? t : b));
       vec2 R = min(aoR * .5 * lens.xy / z, vec2(.22)); float s = 0., j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
-      const int N = 16;
+      const int N = ${phone ? 10 : 14};
       for (int i = 0; i < N; i++) {
         float k = (float(i) + j) / float(N), a = float(i) * 2.399963 + j * 6.2832;
         vec3 v = pos(clamp(u + vec2(cos(a), sin(a)) * R * k, 0., 1.)) - P; float d = length(v);
@@ -51,7 +51,7 @@ export function makeLight(renderer) {
   const mRays = mat(`varying vec2 u; uniform sampler2D pic; uniform vec2 sunP, lampP; uniform float sunI, lampI; ${HAND}
     float dither(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
     void main(){
-      const int N = 40; float j = dither(gl_FragCoord.xy), s = 0., w = 0., k = 1.; vec3 g = vec3(0.);
+      const int N = ${phone ? 26 : 34}; float j = dither(gl_FragCoord.xy), s = 0., w = 0., k = 1.; vec3 g = vec3(0.);
       vec2 a = (sunP - u) * .96 / float(N), b = (lampP - u) * .9 / float(N);
       for (int i = 0; i < N; i++) {
         float t = float(i) + j; vec2 p = u + a * t, q = u + b * t;
@@ -59,7 +59,7 @@ export function makeLight(renderer) {
         s += texture2D(pic, e).a * open(p) * k;
         vec2 o = step(vec2(0.), q) * step(q, vec2(1.));
         g += texture2D(pic, q).rgb * o.x * o.y * open(q) * k;
-        w += k; k *= .972;
+        w += k; k *= ${phone ? '.957' : '.967'};
       }
       gl_FragColor = vec4(g / w * lampI, s / w * sunI * 1.5 * exp(-length((u - sunP) * vec2(asp, 1.)) * 2.1));
     }`, { pic: { value: mask.texture }, sunP, lampP, sunI, lampI, ...shared });
@@ -80,13 +80,13 @@ export function makeLight(renderer) {
     }`, { pic: { value: main.texture }, rays: { value: raysA.texture }, bloom: { value: bloomA.texture }, occ: { value: aoA.texture }, aoI, sunC: { value: new THREE.Color() }, dim: { value: 1 }, veil: { value: 0 }, veilC: { value: new THREE.Color() }, ...shared });
 
   const draw = (m, to) => { quad.material = m; renderer.setRenderTarget(to); renderer.render(sc, cam); };
-  let w = 4, h = 4;
+  let w = 4, h = 4, wasLit = true;
   const blur = (a, b, x, y) => {
     mBlur.uniforms.pic.value = a.texture; mBlur.uniforms.dir.value.set(x / a.width, 0); draw(mBlur, b);
     mBlur.uniforms.pic.value = b.texture; mBlur.uniforms.dir.value.set(0, y / a.height); draw(mBlur, a);
   };
   return {
-    sunP: sunP.value, lampP: lampP.value, sunC: mEnd.uniforms.sunC.value, veilC: mEnd.uniforms.veilC.value, hand: hand.value,
+    main, sunP: sunP.value, lampP: lampP.value, sunC: mEnd.uniforms.sunC.value, veilC: mEnd.uniforms.veilC.value, hand: hand.value,
     // r: how far a corner reaches, in blocks. near, far: where it fades out. i: strength
     ao(r, near, far, i) { aoR.value = r; aoFar.value.set(near, far); aoI.value = i; },
     set(o) { if ('sunI' in o) sunI.value = o.sunI; if ('lampI' in o) lampI.value = o.lampI; if ('handR' in o) handR.value = o.handR; if ('veil' in o) mEnd.uniforms.veil.value = o.veil; if ('dim' in o) mEnd.uniforms.dim.value = o.dim; },
@@ -94,7 +94,7 @@ export function makeLight(renderer) {
       w = Math.max(2, Math.round(W * ratio)); h = Math.max(2, Math.round(H * ratio)); asp.value = W / H;
       main.setSize(w, h);
       const q = Math.min(1, 480 / Math.min(W, H) / ratio) * 0.75, a = Math.ceil(w * q), b = Math.ceil(h * q);
-      for (const t of [aoA, aoB]) t.setSize(Math.ceil(w * 0.7), Math.ceil(h * 0.7));
+      for (const t of [aoA, aoB]) t.setSize(Math.ceil(w * 0.55), Math.ceil(h * 0.55));
       for (const t of [mask, raysA, raysB]) t.setSize(a, b);
       for (const t of [bloomA, bloomB]) t.setSize(Math.ceil(a / 2), Math.ceil(b / 2));
     },
@@ -104,7 +104,11 @@ export function makeLight(renderer) {
       mAO.uniforms.px.value.set(1 / w, 1 / h); draw(mAO, aoA);
       mSoft.uniforms.pic.value = aoA.texture; mSoft.uniforms.dir.value.set(1 / aoA.width, 0); draw(mSoft, aoB);
       mSoft.uniforms.pic.value = aoB.texture; mSoft.uniforms.dir.value.set(0, 1 / aoA.height); draw(mSoft, aoA);
-      draw(mMask, mask); draw(mRays, raysA); blur(raysA, raysB, 1, 1);
+      draw(mMask, mask);
+      // No light to draw in the air: leave that step out.
+      const lit = sunI.value > 0.004 || lampI.value > 0.004;
+      if (lit) { draw(mRays, raysA); blur(raysA, raysB, 1, 1); } else if (wasLit) { renderer.setRenderTarget(raysA); renderer.setClearColor(0, 0); renderer.clear(); renderer.setClearColor(0, 1); }
+      wasLit = lit;
       mBlur.uniforms.pic.value = mask.texture; mBlur.uniforms.dir.value.set(1 / mask.width, 0); draw(mBlur, bloomA);
       blur(bloomA, bloomB, 1.6, 1.6); blur(bloomA, bloomB, 3.4, 3.4);
       draw(mEnd, null);

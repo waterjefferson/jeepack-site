@@ -61,20 +61,31 @@ export function tileTexture(name, repeat = false) {
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
-function material(name, cut) {
-  const id = name + (cut ? '|cut' : '');
-  if (materials[id]) return materials[id];
-  const m = new THREE.MeshLambertMaterial({
-    map: tileTexture(name), vertexColors: true,
-    alphaTest: cut ? 0.35 : 0, side: cut ? THREE.DoubleSide : THREE.FrontSide,
-  });
-  m.onBeforeCompile = s => {
-    s.vertexShader = 'attribute vec3 aL; varying vec3 vL;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vL = aL;');
-    s.fragmentShader = 'varying vec3 vL;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vL * mix(1.15, 3.2, smoothstep(.95, 1.1, min(vL.r, min(vL.g, vL.b))));');
-  };
-  m.customProgramCacheKey = () => 'blocks';
-  return (materials[id] = m);
+// One material for all full blocks and one for everything with holes in it. All pictures are layers of one stack and
+// every corner knows its layer, so a whole island is one or two things to draw instead of dozens.
+let stack;
+function pictures() {
+  if (stack) return stack;
+  const data = new Uint8Array(TILES.length * 1024);
+  TILES.forEach((n, i) => data.set(tiles[n].getContext('2d').getImageData(0, 0, 16, 16).data, i * 1024));
+  const t = new THREE.DataArrayTexture(data, 16, 16, TILES.length);
+  Object.assign(t, { format: THREE.RGBAFormat, colorSpace: THREE.SRGBColorSpace, magFilter: THREE.NearestFilter, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4, generateMipmaps: true, needsUpdate: true });
+  return (stack = { value: t });
 }
+const layered = (m, id) => {
+  m.onBeforeCompile = s => {
+    s.uniforms.stack = pictures();
+    s.vertexShader = 'attribute vec3 aL; attribute float pic; varying vec3 vL, vPic;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vL = aL; vPic = vec3(uv.x, 1. - uv.y, pic);');
+    s.fragmentShader = 'precision highp sampler2DArray; uniform sampler2DArray stack; varying vec3 vL, vPic;\n' + s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture(stack, vec3(vPic.xy, floor(vPic.z + .5)));')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vL * mix(1.15, 3.2, smoothstep(.95, 1.1, min(vL.r, min(vL.g, vL.b))));');
+  };
+  m.customProgramCacheKey = () => id;
+  return m;
+};
+function material(cut) {
+  return materials[cut ? 'cut' : 'full'] ??= layered(new THREE.MeshLambertMaterial({ vertexColors: true, alphaTest: cut ? 0.35 : 0, side: cut ? THREE.DoubleSide : THREE.FrontSide }), 'blocks');
+}
+const cutShadow = () => materials.shadow ??= layered(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.35, side: THREE.DoubleSide }), 'blockshadow');
 
 // ---- light spreading from lava and lamps ----
 function spreadLight(cells) {
@@ -121,12 +132,27 @@ const CORNERS = [[0, 0], [1, 0], [1, 1], [0, 1]];
 const AO = [0.42, 0.62, 0.82, 1];
 const c = new THREE.Color();
 
-export function buildBlocks(cells, { lit = false, shadow = false } = {}) {
+export function buildBlocks(cells, options) {
+  const work = building(cells, options);
+  for (;;) { const s = work.next(); if (s.done) return s.value; }
+}
+// The same, but the page gets a turn every few thousandths of a second.
+export async function buildInTurns(cells, options, breathe) {
+  const work = building(cells, options);
+  for (let t = performance.now(); ;) {
+    const s = work.next(); if (s.done) return s.value;
+    if (performance.now() - t > 7) { await breathe(); t = performance.now(); }
+  }
+}
+function* building(cells, { lit = false, shadow = false } = {}) {
   const at = lit ? spreadLight(cells) : () => [0, 0, 0];
   const parts = {};
-  const part = (tex, cut) => (parts[tex + (cut ? '|cut' : '')] ||= { tex, cut, p: [], n: [], uv: [], col: [], l: [], i: [] });
+  const part = (tex, cut) => { const b = (parts[cut ? 'cut' : 'full'] ||= { cut, pic: 0, t: [], p: [], n: [], uv: [], col: [], l: [], i: [] }); b.pic = TILES.indexOf(tex); return b; };
 
+  let count = 0;
+  yield;
   for (const [k, id] of cells) {
+    if (!(++count & 127)) yield;
     const d = def(id);
     if (d.liquid) continue;
     const [x, y, z] = unkey(k);
@@ -138,7 +164,7 @@ export function buildBlocks(cells, { lit = false, shadow = false } = {}) {
         const s = b.p.length / 3;
         b.p.push(x + x0, y, z + z0, x + x1, y, z + z1, x + x1, y + 1, z + z1, x + x0, y + 1, z + z0);
         b.uv.push(0, 0, 1, 0, 1, 1, 0, 1);
-        for (let q = 0; q < 4; q++) { b.n.push(0, 1, 0); b.col.push(c.r, c.g, c.b); b.l.push(...L); }
+        for (let q = 0; q < 4; q++) { b.t.push(b.pic); b.n.push(0, 1, 0); b.col.push(c.r, c.g, c.b); b.l.push(...L); }
         b.i.push(s, s + 1, s + 2, s, s + 2, s + 3);
       }
       continue;
@@ -153,7 +179,7 @@ export function buildBlocks(cells, { lit = false, shadow = false } = {}) {
       const s = b.p.length / 3, ao = [];
       for (const [cu, cv] of CORNERS) {
         b.p.push(x + f.o[0] + cu * f.u[0] + cv * f.v[0], y + f.o[1] + cu * f.u[1] + cv * f.v[1], z + f.o[2] + cu * f.u[2] + cv * f.v[2]);
-        b.n.push(...f.n);
+        b.t.push(b.pic); b.n.push(...f.n);
         b.uv.push(cu, cv);
         const su = cu * 2 - 1, sv = cv * 2 - 1;
         const k1 = key(ox + su * f.u[0], oy + su * f.u[1], oz + su * f.u[2]);
@@ -176,14 +202,17 @@ export function buildBlocks(cells, { lit = false, shadow = false } = {}) {
 
   const group = new THREE.Group();
   for (const b of Object.values(parts)) {
+    yield;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
     g.setAttribute('aL', new THREE.Float32BufferAttribute(b.l, 3));
+    g.setAttribute('pic', new THREE.Float32BufferAttribute(b.t, 1));
     g.setIndex(b.i);
-    const m = new THREE.Mesh(g, material(b.tex, b.cut));
+    const m = new THREE.Mesh(g, material(b.cut));
+    if (b.cut) m.customDepthMaterial = cutShadow();
     m.castShadow = m.receiveShadow = shadow;
     group.add(m);
   }
@@ -199,6 +228,8 @@ export function box(w, h, d, side, top = side, bottom = side) {
   // Sides lower than a block show the lower part of the picture, not a squashed one.
   const uv = g.attributes.uv;
   for (let i = 0; i < 24; i++) if (i < 8 || i > 15) uv.setY(i, uv.getY(i) * Math.min(1, h));
-  const s = material(side), t = material(top), b = material(bottom);
-  return new THREE.Mesh(g, [s, s, t, b, s, s]);
+  const pics = [side, side, top, bottom, side, side].map(p => TILES.indexOf(p));
+  g.setAttribute('pic', new THREE.Float32BufferAttribute(Float32Array.from({ length: n }, (_, i) => pics[i >> 2]), 1));
+  g.clearGroups();
+  return new THREE.Mesh(g, material(false));
 }

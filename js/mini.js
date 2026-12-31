@@ -1,5 +1,4 @@
-// Small live 3D pictures inside the page. All of them share one renderer: a scene is drawn there and copied to its
-// own canvas, and only the ones on screen are drawn at all.
+// Small live pictures inside the page. Only the ones on screen are drawn.
 import * as THREE from '../vendor/three.module.min.js';
 import { BITS } from './bits.js';
 
@@ -22,28 +21,20 @@ export function tileCanvas(name) {
   c.getContext('2d').drawImage(strip, 0, i * 16, 16, 16, 0, 0, 16, 16);
   return c;
 }
-export function sharp(source) {
-  const t = new THREE.CanvasTexture(source);
-  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
+// The given tiles as one stack of layers, so a whole wall of different blocks can be drawn in one go.
+export function tileStack(names) {
+  const data = new Uint8Array(names.length * 1024);
+  names.forEach((n, i) => data.set(tileCanvas(n).getContext('2d').getImageData(0, 0, 16, 16).data, i * 1024));
+  const t = new THREE.DataArrayTexture(data, 16, 16, names.length);
+  return Object.assign(t, { format: THREE.RGBAFormat, colorSpace: THREE.SRGBColorSpace, magFilter: THREE.NearestFilter, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4, generateMipmaps: true, needsUpdate: true });
 }
-export const tile = name => tiles[name] ??= sharp(tileCanvas(name));
 
-const GLOW = { shroomlight: 1.1, glowstone: 1.2, magma: 0.9, soul_lantern: 1.5, crying_obsidian: 0.5 };
-export function matter(name, more = {}) {
-  const m = new THREE.MeshLambertMaterial({ map: tile(name), ...more });
-  if (GLOW[name]) { m.emissive.set('#ffffff'); m.emissiveMap = m.map; m.emissiveIntensity = GLOW[name]; }
-  return m;
-}
-// ---- the shared renderer ----
-let gl, bw = 0, bh = 0, dead = false;
 const shows = [];
-function renderer() {
-  if (gl) return gl;
-  gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+function renderer(canvas) {
+  const gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.15;
-  gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap;
-  gl.setClearColor(0, 0); gl.autoClear = false;
+  gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.shadowMap.autoUpdate = false;
+  gl.setClearColor(0, 0);
   return gl;
 }
 
@@ -52,7 +43,11 @@ function renderer() {
 export function show(canvas, make, flat = false, plain) {
   const s = { canvas, make, flat, plain, on: false, w: 0, h: 0, t: 0, mouse: { x: 0, y: 0, on: false, down: false } };
   shows.push(s);
-  new IntersectionObserver(l => { s.on = l.at(-1).isIntersecting; if (s.on) start(s); }, { rootMargin: '120px' }).observe(canvas);
+  // Get it ready well before it is on screen, but only draw it while it is.
+  new IntersectionObserver((l, o) => { if (l.at(-1).isIntersecting) { o.disconnect(); start(s); } }, { rootMargin: '1200px' }).observe(canvas);
+  new IntersectionObserver(l => { s.on = l.at(-1).isIntersecting; }, { rootMargin: '40px' }).observe(canvas);
+  new ResizeObserver(l => { const r = l.at(-1).contentRect; s.cw = r.width; s.ch = r.height; }).observe(canvas);
+  s.ready = () => start(s);
   const at = e => { const r = canvas.getBoundingClientRect(); s.mouse.x = (e.clientX - r.left) / r.width; s.mouse.y = (e.clientY - r.top) / r.height; };
   const area = canvas.closest('[data-touch]') || canvas;
   area.addEventListener('pointermove', e => { at(e); s.mouse.on = e.pointerType === 'mouse' || s.mouse.down; });
@@ -67,35 +62,44 @@ async function start(s) {
   s.busy = true;
   try {
     await loadBits();
-    if (!s.flat && !gl && !dead) try { renderer(); } catch { dead = true; }
-    const make = s.flat || !dead ? s.make : s.plain;
+    let make = s.make;
+    if (!s.flat) try { s.gl = renderer(s.canvas); } catch { make = s.plain; }
     if (!make) return;
-    s.ctx = s.canvas.getContext('2d'); if (s.ctx) s.view = await make(s);
+    if (!s.gl) s.ctx = s.canvas.getContext('2d');
+    const view = await make(s);
+    if (s.gl) { fit(s, view); await s.gl.compileAsync(view.scene, view.camera).catch(() => {}); s.first = true; }
+    s.view = view;
   } catch (e) { console.warn('One of the small pictures could not start.', e); }
 }
-let last = 0;
+function fit(s, view) {
+  const ratio = Math.min(devicePixelRatio || 1, 1.5), w = Math.round((s.cw ?? s.canvas.clientWidth) * ratio), h = Math.round((s.ch ?? s.canvas.clientHeight) * ratio);
+  if (!w || !h) return 0;
+  if (w !== s.w || h !== s.h) {
+    s.w = w; s.h = h; s.drawn = false;
+    if (s.gl) s.gl.setSize(w, h, false); else { s.canvas.width = w; s.canvas.height = h; }
+    view.size?.(w / ratio, h / ratio);
+  }
+  return ratio;
+}
+let last = 0, turn = 0, late = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+  const raw = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
   if (document.hidden) return;
-  for (const s of shows) if (s.on && s.view) {
-    const ratio = Math.min(devicePixelRatio || 1, 1.5), w = Math.round(s.canvas.clientWidth * ratio), h = Math.round(s.canvas.clientHeight * ratio);
-    if (!w || !h) continue;
-    const fresh = w !== s.w || h !== s.h;
-    if (fresh) { s.w = s.canvas.width = w; s.h = s.canvas.height = h; s.view.size?.(w / ratio, h / ratio); }
-    if (calm && s.drawn && !fresh) continue;
-    s.t += dt;
-    if (calm) { for (let i = 0; i < (s.view.still ?? 4) * 30; i++) s.view.tick?.(1 / 30, i / 30, { on: false }); s.t = s.view.still ?? 4; }
-    else s.view.tick?.(dt, s.t, s.mouse);
-    s.drawn = true; s.mouse.click = false;
-    s.ctx.clearRect(0, 0, w, h);
-    if (s.view.scene) {
-      if (w > bw || h > bh) { bw = Math.max(bw, w); bh = Math.max(bh, h); gl.setSize(bw, bh, false); }
-      gl.setViewport(0, 0, w, h); gl.setScissor(0, 0, w, h); gl.setScissorTest(true); gl.clear();
-      gl.render(s.view.scene, s.view.camera);
-      s.ctx.drawImage(gl.domElement, 0, bh - h, w, h, 0, 0, w, h);
-    }
-    if (s.view.over) { s.ctx.save(); s.ctx.scale(ratio, ratio); s.view.over(s.ctx, w / ratio, h / ratio, s.t); s.ctx.restore(); }
+  // These move slowly. On a phone every second frame is enough, which leaves room for the scrolling.
+  late += raw;
+  if (innerWidth < 820 && ++turn % 2) return;
+  const dt = Math.min(0.05, late); late = 0;
+  for (const s of shows) if (s.view && (s.on || s.first)) {
+    const ratio = fit(s, s.view), { w, h } = s;
+    if (!ratio || calm && s.drawn) continue;
+    // The first time is only to get it to the graphics card, so the clock waits until it is seen.
+    if (s.first && !s.on) s.view.tick?.(0, 0, { on: false });
+    else if (calm) { for (let i = 0; i < (s.view.still ?? 4) * 30; i++) s.view.tick?.(1 / 30, i / 30, { on: false }); s.t = s.view.still ?? 4; s.drawn = true; }
+    else { s.t += dt; s.view.tick?.(dt, s.t, s.mouse); }
+    s.first = false; s.mouse.click = false;
+    if (s.gl) { s.count = (s.count ?? -1) + 1; if (calm || s.count % 2 === 0) s.gl.shadowMap.needsUpdate = true; s.gl.render(s.view.scene, s.view.camera); }
+    else { s.ctx.clearRect(0, 0, w, h); s.ctx.save(); s.ctx.scale(ratio, ratio); s.view.over(s.ctx, w / ratio, h / ratio, s.t); s.ctx.restore(); }
     s.canvas.classList.add('ready');
   }
 }

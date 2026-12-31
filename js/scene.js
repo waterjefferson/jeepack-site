@@ -1,6 +1,6 @@
 // The 3D picture behind the page. First the walk (scenery.js), then the land from a seed, the island and the portal.
 import * as THREE from '../vendor/three.module.min.js';
-import { buildBlocks, loadTiles, tileTexture, box, unkey, key } from './blocks.js';
+import { buildBlocks, buildInTurns, loadTiles, tileTexture, box, unkey, key } from './blocks.js';
 import { makeIsland, makeRock } from './island.js';
 import { makeLand } from './land.js';
 import { makeLight } from './light.js';
@@ -44,7 +44,7 @@ export async function startScene(canvas, { calm = false, eyes = 0, open = false,
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
-  const air = makeLight(renderer);
+  const small = innerWidth < 820, air = makeLight(renderer, small);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 1, 600);
@@ -62,7 +62,7 @@ export async function startScene(canvas, { calm = false, eyes = 0, open = false,
   const sun = new THREE.DirectionalLight('#ffe2b8', 3.4);
   sun.position.set(34, 46, 30);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
   Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 130 });
   sun.shadow.normalBias = 0.06;
   const portalLight = new THREE.PointLight('#a56bff', 0, 26, 1.6);
@@ -85,7 +85,7 @@ export async function startScene(canvas, { calm = false, eyes = 0, open = false,
         #include <colorspace_fragment>
       }`,
   }));
-  sky.renderOrder = -10;
+  sky.renderOrder = 10;
   scene.add(sky);
   const sp = [], sk = [];
   for (let i = 0; i < 700; i++) { const y = Math.random() * 1.7 - 0.7, a = Math.random() * 7, q = Math.sqrt(Math.max(0, 1 - y * y)); sp.push(Math.cos(a) * q * 380, y * 380, Math.sin(a) * q * 380); sk.push(Math.random()); }
@@ -101,8 +101,13 @@ export async function startScene(canvas, { calm = false, eyes = 0, open = false,
   scene.add(stars);
 
   // ---- island ----
+  // Between the bigger pieces of work the page gets a turn, so it can still scroll.
+  const breathe = () => new Promise(r => setTimeout(r));
+  await breathe();
   const land = makeIsland();
-  const island = buildBlocks(land.cells, { lit: true, shadow: true });
+  await breathe();
+  const island = await buildInTurns(land.cells, { lit: true, shadow: true }, breathe);
+  await breathe();
   isle.add(island);
 
   // Lava and water: flat faces with a moving picture.
@@ -349,10 +354,19 @@ export async function startScene(canvas, { calm = false, eyes = 0, open = false,
   const sky3 = SKIES.dusk.air.map(c => new THREE.Color(c)), mote = new THREE.Color(MOTES.dusk);
   let from = 'walk', to = 'walk', mixT = 0, origin = null, spin = 0, spinV = 0, px = 0, py = 0, phone = false, W = 1, H = 1, ratio = 1;
 
+  // How sharp the picture is. Starts at full and goes down only on a device that cannot keep up.
+  const SHARP = [1, 0.82, 0.68, 0.56];
+  let level = 0, locked = false, helped = false, before = 0;
+  const pace = [];
   function size() {
-    W = innerWidth; H = canvas.clientHeight || innerHeight;
-    phone = W < 820;
-    ratio = Math.min(devicePixelRatio || 1, phone ? 1.6 : 1.75);
+    const w = innerWidth, h = canvas.clientHeight || innerHeight;
+    // Phones report a new size each time the address bar slides away. The picture itself stays the same.
+    if (w === W && h === H) return;
+    W = w; H = h; phone = W < 820;
+    fit();
+  }
+  function fit() {
+    ratio = Math.min(devicePixelRatio || 1, phone ? 1.4 : 1.5) * SHARP[level];
     renderer.setPixelRatio(ratio);
     renderer.setSize(W, H, false);
     air.size(W, H, ratio);
@@ -376,17 +390,28 @@ export async function startScene(canvas, { calm = false, eyes = 0, open = false,
   // The light follows the view: where it stands, its colour, how strong it is.
   const sunNow = { az: 24 + 193, el: 3, i: 0, p: 3.4, l: 1, c: new THREE.Color('#ffc793'), at: V(10.5, 3, 10.5) }, dir = V(0, 0, 0), lastDir = V(9, 9, 9), c2 = new THREE.Color();
   const hand = { x: 0.5, y: -1, tx: 0.5, ty: -1, r: 0, on: 0 };
-  let time = 0, last = performance.now(), slow = 0, frames = 0, paused = false, first = true, far = true, skip = false;
+  let time = 0, last = performance.now(), paused = false, first = true, far = true, skip = false;
   function frame(t) {
     requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (t - last) / 1000);
+    const raw = (t - last) / 1000, dt = Math.min(0.05, raw);
     last = t;
-    if (paused || document.hidden) return;
+    if (document.hidden) return;
+    if (paused) { chores.shift()?.(); pace.length = 0; return; }
     if (!calm) time += dt;
 
-    // Drop the sharpness when a computer cannot keep up.
-    if (dt > 0.03 && document.hasFocus()) slow++;
-    if (++frames === 90) { if (slow > 55 && ratio > 0.8) { ratio *= 0.75; renderer.setPixelRatio(ratio); renderer.setSize(W, H, false); air.size(W, H, ratio); stroll.size(W, H, ratio); } slow = frames = 0; }
+    // Under about 50 frames a second, go one step less sharp. If two steps do not help, the device has another
+    // limit (a phone saving battery stays at 30), so go back to sharp and leave it there.
+    // The middle value counts, so a single hiccup changes nothing.
+    pace.push(raw);
+    if (pace.length === 45) {
+      const avg = pace.sort((a, b) => a - b)[22]; pace.length = 0;
+      if (!locked && !chores.length) {
+        if (level === 0) before = avg;
+        if (level === 2 && !helped && avg > before * 0.9) { level = 0; locked = true; fit(); }
+        else if (level === 2 && !helped) helped = true;
+        else if (avg > 0.0205 && level < SHARP.length - 1) { level++; fit(); }
+      }
+    }
 
     const hk = 1 - Math.exp(-dt * 14);
     hand.x += (hand.tx - hand.x) * hk; hand.y += (hand.ty - hand.y) * hk; hand.r += (hand.on - hand.r) * (1 - Math.exp(-dt * 7));
@@ -400,6 +425,7 @@ export async function startScene(canvas, { calm = false, eyes = 0, open = false,
       if (!far) stroll.jump();
       stroll.frame(renderer, air, dt, time, done, spin, { x: px, y: py }, hand);
       if (first) canvas.classList.add('ready');
+      if (!first) chores.shift()?.();
       first = false; far = true;
       return;
     }
@@ -501,7 +527,34 @@ export async function startScene(canvas, { calm = false, eyes = 0, open = false,
     if (first) { first = false; canvas.classList.add('ready'); }
   }
 
+  // ---- get the island and the land ready while you are still walking ----
+  // A thing that is drawn for the first time has to be sent to the graphics card, and that takes a moment.
+  // Do it one piece per frame in a tiny hidden picture, so nothing stops when you scroll there.
+  function prepare() {
+    const tiny = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), top = scene.children.filter(o => !o.isLight && !o.isGroup && o !== sun.target && o !== fill.target);
+    const parts = [...top, ...isle.children.filter(o => !o.isLight), ground.group], all = [...top, ...isle.children, ground.group];
+    const drawOnly = part => {
+      if (!far) return;
+      const seen = all.map(o => o.visible), cull = [], isleOn = isle.visible, auto = renderer.shadowMap.needsUpdate;
+      all.forEach(o => { o.visible = o === part || !!o.isLight; }); isle.visible = true; renderer.shadowMap.needsUpdate = false;
+      part.traverse(o => { if (o.frustumCulled) { cull.push(o); o.frustumCulled = false; } });
+      renderer.setRenderTarget(tiny); renderer.render(scene, camera);
+      cull.forEach(o => { o.frustumCulled = true; }); all.forEach((o, i) => { o.visible = seen[i]; }); isle.visible = isleOn; renderer.shadowMap.needsUpdate = auto;
+    };
+    const isleWas = isle.visible, landWas = ground.group.visible;
+    isle.visible = ground.group.visible = true;
+    renderer.setRenderTarget(tiny);
+    const ready = renderer.compileAsync(scene, camera);
+    isle.visible = isleWas; ground.group.visible = landWas; renderer.setRenderTarget(null);
+    ready.then(() => { chores.push(...parts.map(p => () => drawOnly(p)), () => { tiny.dispose(); }); }, () => {});
+  }
+  const chores = [() => {}, () => {}, prepare];
+
   renderer.shadowMap.needsUpdate = true;
+  renderer.setRenderTarget(air.main);
+  await renderer.compileAsync(stroll.scene, stroll.camera).catch(() => {});
+  renderer.setRenderTarget(null);
+  last = performance.now();
   requestAnimationFrame(frame);
   addEventListener('resize', size);
 

@@ -86,7 +86,10 @@ const COMMON = `precision highp sampler2DArray; precision highp float;
 
 export async function makeScenery({ calm, phone, slow = false }) {
   const HALF = phone ? 44 : 64, thinOut = phone || slow;
-  const pause = () => new Promise(r => setTimeout(r));
+  // Building takes a while. Give the page a turn whenever 7 thousandths of a second are used up, so it can still scroll.
+  let since = performance.now();
+  const pause = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); since = performance.now(); r(); }; c.port2.postMessage(0); });
+  const full = () => performance.now() - since > 7;
 
   // ---- pictures, as one stack of 16 x 16 layers ----
   const img = new Image();
@@ -109,13 +112,14 @@ export async function makeScenery({ calm, phone, slow = false }) {
   // ---- land ----
   const W = HALF * 2 + 2, D = T1 - T0 + 2, H = new Int8Array(W * D), cover = new Float32Array(W * D);
   const at = (x, t) => (Math.min(D - 1, Math.max(0, t - T0 + 1))) * W + Math.min(W - 1, Math.max(0, x + HALF + 1));
-  for (let t = T0 - 1; t <= T1; t++) for (let x = -HALF - 1; x <= HALF; x++) H[at(x, t)] = height(x, t);
+  for (let t = T0 - 1; t <= T1; t++) { if (full()) await pause(); for (let x = -HALF - 1; x <= HALF; x++) H[at(x, t)] = height(x, t); }
   const h = (x, t) => H[at(x, t)];
   await pause();
 
-  const SLAB = 22, slabs = [];
-  for (let i = 0; i * SLAB < T1 - T0; i++) slabs.push({ solid: { p: [], n: [], uv: [], c: [], e: [], i: [] }, plant: [], leaf: [] });
-  const slab = t => slabs[Math.min(slabs.length - 1, Math.max(0, Math.floor((t - T0) / SLAB)))];
+  // The ground is cut into squares, so whatever is beside or behind you is never sent to the graphics card.
+  const SLAB = 22, COLS = HALF * 2 / SLAB | 0, ROWS = Math.ceil((T1 - T0) / SLAB), slabs = [];
+  for (let i = 0; i < ROWS * COLS; i++) slabs.push({ solid: { p: [], n: [], uv: [], c: [], e: [], i: [] }, plant: [], leaf: [] });
+  const slab = (t, x) => slabs[Math.min(ROWS - 1, Math.max(0, Math.floor((t - T0) / SLAB))) * COLS + Math.min(COLS - 1, Math.max(0, Math.floor((x + HALF) / (HALF * 2) * COLS)))];
   const FACE = [
     { n: [0, 1, 0], o: [0, 1, 1], u: [1, 0, 0], v: [0, 0, -1] }, { n: [1, 0, 0], o: [1, 0, 1], u: [0, 0, -1], v: [0, 1, 0] }, { n: [-1, 0, 0], o: [0, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
     { n: [0, 0, 1], o: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] }, { n: [0, 0, -1], o: [1, 0, 0], u: [-1, 0, 0], v: [0, 1, 0] }, { n: [0, -1, 0], o: [0, 0, 0], u: [1, 0, 0], v: [0, 0, 1] },
@@ -166,7 +170,7 @@ export async function makeScenery({ calm, phone, slow = false }) {
       const c = v * (0.86 + rnd(x, t, y) * 0.28);
       // Leaves with other leaves above and around them sit in the shade of the crown.
       let shut = 0; for (const [i, j, k] of [[0, 1, 0], [0, 2, 0], [0, 3, 0], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1]]) if (set.has(key(x + i, y + j, t + k))) shut++;
-      slab(t).leaf.push(x + 0.5, y + 0.5, -t + 0.5, nx / l, ny / l, nz / l, tint[0] * c, tint[1] * c, tint[2] * c, (0.55 + 0.45 * up) * (1 - shut * 0.075), pic, rnd(x, t, y + 3), (thinOut ? 1.95 : 1.55) * small);
+      slab(t, x).leaf.push(x + 0.5, y + 0.5, -t + 0.5, nx / l, ny / l, nz / l, tint[0] * c, tint[1] * c, tint[2] * c, (0.55 + 0.45 * up) * (1 - shut * 0.075), pic, rnd(x, t, y + 3), (thinOut ? 1.95 : 1.55) * small);
     }
   }
   const trunk = (x, t, y0, y1, id, wide) => { for (let y = y0; y <= y1; y++) for (let i = 0; i <= wide; i++) for (let k = 0; k <= wide; k++) put(x + i, y, t + k, id); };
@@ -204,7 +208,7 @@ export async function makeScenery({ calm, phone, slow = false }) {
     if (!free(x, t, r)) continue;
     taken.push([x, t, r]);
     TREES[kind](x, t, y);
-    if (q % 400 === 399) await pause();
+    if (full()) await pause();
   }
 
   // ---- things people left behind ----
@@ -253,7 +257,8 @@ export async function makeScenery({ calm, phone, slow = false }) {
   const G = [1, 1, 1];
   const ruled = (x, t) => 1 - Math.min(0.8, cover[at(x, t)] * 0.45);
   for (let t = T0; t < T1; t++) for (let x = -HALF; x < HALF; x++) {
-    const y = h(x, t), b = slab(t).solid, z = -t, n = [h(x + 1, t), h(x - 1, t), h(x, t - 1), h(x, t + 1)], low = Math.min(...n);
+    if (x === -HALF && full()) await pause();
+    const y = h(x, t), b = slab(t, x).solid, z = -t, n = [h(x + 1, t), h(x - 1, t), h(x, t - 1), h(x, t + 1)], low = Math.min(...n);
     const forest = smooth(74, 96, t) * (1 - smooth(146, 166, t)), p = noise(x / 5, t / 5, 31), q = rnd(x, t, 32), d = Math.abs(x - pathX(t));
     let top = 'grass_top', edge = 'grass_side';
     if (y < 1) top = edge = p > 0.6 ? 'sand' : 'gravel';
@@ -274,9 +279,11 @@ export async function makeScenery({ calm, phone, slow = false }) {
   }
   await pause();
   const glows = { glowstone: 1 };
+  let turn = 0;
   for (const [x, y, t, id] of cells.values()) {
+    if (!(++turn & 255) && full()) await pause();
     if (y < h(x, t)) continue;
-    const b = slab(t).solid, tops = L[id + '_top'] ?? L[id], near = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, -1], [0, 0, 1], [0, -1, 0]];
+    const b = slab(t, x).solid, tops = L[id + '_top'] ?? L[id], near = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, -1], [0, 0, 1], [0, -1, 0]];
     near.forEach(([i, j, k], f) => {
       if (block(x + i, y + j, t + k)) return;
       side(b, f, x, y, -t, f === 0 || f === 5 ? tops : L[id], corners(x, y, t, f).map(a => f === 5 ? a * 0.7 : a), G, y > h(x, t) + 12 ? 1 : ruled(x, t), glows[id] || 0);
@@ -287,9 +294,10 @@ export async function makeScenery({ calm, phone, slow = false }) {
   const grassy = (x, t) => { const p = noise(x / 9, t / 9, 33); return [0.42 + p * 0.2, 0.62 + p * 0.1, 0.24 + (1 - p) * 0.12]; };
   function plant(x, t, y, pic, c = [1, 1, 1], tall = 0, s = 1) {
     const i = Math.floor(x), k = Math.floor(t), v = 0.85 + rnd(i, k, 37) * 0.3;
-    slab(t).plant.push(x, y, -t + 1, tall, c[0] * v, c[1] * v, c[2] * v, s, pic, rnd(i, k, 38 + tall) * 6.28 * (tall ? 0 : 1) + rnd(i, k, 39) * 6.28, ruled(i, k), 0);
+    slab(t, x).plant.push(x, y, -t + 1, tall, c[0] * v, c[1] * v, c[2] * v, s, pic, rnd(i, k, 38 + tall) * 6.28 * (tall ? 0 : 1) + rnd(i, k, 39) * 6.28, ruled(i, k), 0);
   }
   for (let t = T0; t < 226; t++) for (let x = -HALF; x < HALF; x++) {
+    if (x === -HALF && full()) await pause();
     const y = h(x, t), d = Math.abs(x + 0.5 - pathX(t)), q = rnd(x, t, 40), p = noise(x / 7, t / 7, 42), m = noise(x / 4, t / 4, 43);
     if (y < 1 || block(x, y + 1, t)) continue;
     const ground = noise(x / 5, t / 5, 31);
@@ -323,6 +331,7 @@ export async function makeScenery({ calm, phone, slow = false }) {
   const farB = { p: [], n: [], uv: [], c: [], e: [], i: [] }, S = 5, FX = phone ? 200 : 290, seen = new Map();
   const fh = (x, t) => { const k = x * 4096 + t; let y = seen.get(k); if (y === undefined) seen.set(k, y = farHeight(x, t)); return y; };
   for (let t = -60; t < 470; t += S) for (let x = -FX; x < FX; x += S) {
+    if (x === -FX && full()) await pause();
     if (x >= -HALF && x < HALF && t >= T0 && t < T1 - 4) continue;
     const y = fh(x, t); if (y < -3) continue;
     const steep = Math.max(y - fh(x + S, t), y - fh(x - S, t), y - fh(x, t - S), y - fh(x, t + S)), q = rnd(x, t, 60), trees = noise(x / 30, t / 30, 61) > 0.36 && steep < 14;
@@ -336,18 +345,28 @@ export async function makeScenery({ calm, phone, slow = false }) {
   const F = 64, bend = new Float32Array(F * F * 4), speed = new Float32Array(F * F * 2);
   const fieldTex = new THREE.DataTexture(bend, F, F, THREE.RGBAFormat, THREE.FloatType);
   Object.assign(fieldTex, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
+  const wx = new Float64Array(F), sx = new Float64Array(F * 3), cx = new Float64Array(F * 3);
   const touch = { x: 0, z: 0, vx: 0, vz: 0, on: 0 }, me = { x: 0, z: 0 };
   function blow(dt, time) {
     const st = Math.min(dt, 0.033), damp = Math.exp(-st * 2.6);
-    for (let j = 0; j < F; j++) for (let i = 0; i < F; i++) {
+    // The waves are sines of x plus z. Work out both halves once per row and column, not for all 4096 squares.
+    for (let i = 0; i < F; i++) {
+      const x = wx[i] = i + F * Math.round((me.x - i) / F);
+      sx[i] = Math.sin(x * 0.11); cx[i] = Math.cos(x * 0.11); sx[i + F] = Math.sin(x * 0.043); cx[i + F] = Math.cos(x * 0.043); sx[i + 2 * F] = Math.sin(x * 1.7); cx[i + 2 * F] = Math.cos(x * 1.7);
+    }
+    for (let j = 0; j < F; j++) {
+      const z = j + F * Math.round((me.z - j) / F), a = z * 0.07 - time * 1.25, b = 2 - z * 0.09 - time * 0.72, c = time * 2.6 + z * 0.6;
+      const sa = Math.sin(a), ca = Math.cos(a), sb = Math.sin(b), cb = Math.cos(b), sc = Math.sin(c), cc = Math.cos(c), side = Math.cos(time * 2.2 + z * 1.9) * 0.05;
+      for (let i = 0; i < F; i++) {
       // Each square of the field belongs to the piece of ground nearest to you.
-      const x = i + F * Math.round((me.x - i) / F), z = j + F * Math.round((me.z - j) / F), q = (j * F + i) * 4, v = (j * F + i) * 2;
-      const w = Math.sin(x * 0.11 + z * 0.07 - time * 1.25) + Math.sin(x * 0.043 - z * 0.09 - time * 0.72 + 2), gust = 0.1 + Math.max(0, w) ** 2 * 0.075;
-      let fx = gust * 1.0 + Math.sin(time * 2.6 + x * 1.7 + z * 0.6) * 0.05, fz = gust * 0.45 + Math.cos(time * 2.2 + z * 1.9) * 0.05;
+      const x = wx[i], q = (j * F + i) * 4, v = (j * F + i) * 2;
+      const w = sx[i] * ca + cx[i] * sa + sx[i + F] * cb + cx[i + F] * sb, gust = 0.1 + (w > 0 ? w * w : 0) * 0.075;
+      let fx = gust + (sx[i + 2 * F] * cc + cx[i + 2 * F] * sc) * 0.05, fz = gust * 0.45 + side;
       if (touch.on) { const dx = x - touch.x, dz = z - touch.z, r = dx * dx + dz * dz; if (r < 14) { const k = (1 - r / 14) * 1.1, l = Math.sqrt(r) + 0.3; fx += k * (dx / l + touch.vx); fz += k * (dz / l + touch.vz); } }
       { const dx = x - me.x, dz = z - me.z, r = dx * dx + dz * dz; if (r < 5) { const k = (1 - r / 5) * 1.3, l = Math.sqrt(r) + 0.2; fx += k * dx / l; fz += k * dz / l; } }
       speed[v] = (speed[v] + (fx - bend[q]) * 26 * st) * damp; speed[v + 1] = (speed[v + 1] + (fz - bend[q + 1]) * 26 * st) * damp;
       bend[q] = Math.max(-0.95, Math.min(0.95, bend[q] + speed[v] * st)); bend[q + 1] = Math.max(-0.95, Math.min(0.95, bend[q + 1] + speed[v + 1] * st));
+      }
     }
     fieldTex.needsUpdate = true;
   }
@@ -398,17 +417,38 @@ export async function makeScenery({ calm, phone, slow = false }) {
   const crossQ = quads([[[-0.36, 0, -0.36], [0.72, 0, 0.72], [0, 1, 0]], [[-0.36, 0, 0.36], [0.72, 0, -0.72], [0, 1, 0]]]);
   const puffQ = quads([[[-0.5, -0.5, 0], [1, 0, 0], [0, 1, 0]], [[0, -0.5, -0.5], [0, 0, 1], [0, 1, 0]], [[-0.5, 0, -0.5], [1, 0, 0], [0, 0, 1]]]);
   const inst = ([p, uv, i], a, n, attrs) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', p); g.setAttribute('uv', uv); g.setIndex(i); const b = new THREE.InstancedInterleavedBuffer(new Float32Array(a), n); attrs.forEach(([k, s, o]) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(b, s, o))); g.instanceCount = a.length / n; return g; };
-  slabs.forEach((s, n) => {
-    const mid = -(T0 + (n + 0.5) * SLAB), ball = new THREE.Sphere(V(0, 12, mid), Math.hypot(HALF, SLAB / 2, 26) + 6);
-    if (s.solid.i.length) add(solidGeo(s.solid), solidM, ball);
-    if (s.plant.length) add(inst(crossQ, s.plant, 12, [['aP', 4, 0], ['aC', 4, 4], ['aX', 4, 8]]), plantM, ball);
+  // The ball around a list of points, step numbers apart, with some room for what sways.
+  const around = (a, step, room) => {
+    const lo = V(1e9, 1e9, 1e9), hi = V(-1e9, -1e9, -1e9), p = V();
+    for (let i = 0; i < a.length; i += step) { p.set(a[i], a[i + 1], a[i + 2]); lo.min(p); hi.max(p); }
+    return new THREE.Sphere(lo.clone().add(hi).multiplyScalar(0.5), lo.distanceTo(hi) / 2 + room);
+  };
+  // Grass in a mixed order, the same for both halves of a tall plant, so some of it can stay out far away.
+  const mixed = a => {
+    const all = []; for (let i = 0; i < a.length; i += 12) all.push([rnd(Math.round(a[i] * 64), Math.round(a[i + 2] * 64), 90), i]);
+    all.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    const o = new Float32Array(a.length); all.forEach(([, i], k) => { for (let q = 0; q < 12; q++) o[k * 12 + q] = a[i + q]; });
+    return o;
+  };
+  const grass = [];
+  function thin(more) {
+    for (const g of grass) {
+      const d = Math.max(0, g.ball.center.distanceTo(camera.position) - g.ball.radius), f = Math.min(1, (1 - smooth(50, 125, d) * 0.55) * more);
+      let k = Math.ceil(g.n * f); if (k < g.n && g.o[k * 12 + 3] > 0.5) k++;
+      g.geo.instanceCount = k;
+    }
+  }
+  for (const s of slabs) {
+    if (full()) await pause();
+    if (s.solid.i.length) add(solidGeo(s.solid), solidM, around(s.solid.p, 3, 0.5));
+    if (s.plant.length) { const o = mixed(s.plant), ball = around(o, 12, 2.5), geo = inst(crossQ, o, 12, [['aP', 4, 0], ['aC', 4, 4], ['aX', 4, 8]]); add(geo, plantM, ball); grass.push({ geo, ball, o, n: o.length / 12 }); }
     if (s.leaf.length) {
       // x y z nx ny nz r g b ao pic turn size, put in the order the shader wants
       const q = s.leaf, o = new Float32Array(q.length / 13 * 15);
       for (let i = 0, k = 0; i < q.length; i += 13, k += 15) o.set([q[i], q[i + 1], q[i + 2], q[i + 12], q[i + 6], q[i + 7], q[i + 8], q[i + 9], q[i + 10], q[i + 11], 0, 0, q[i + 3], q[i + 4], q[i + 5]], k);
-      add(inst(puffQ, o, 15, [['aP', 4, 0], ['aC', 4, 4], ['aX', 4, 8], ['aN', 3, 12]]), leafM, ball);
+      add(inst(puffQ, o, 15, [['aP', 4, 0], ['aC', 4, 4], ['aX', 4, 8], ['aN', 3, 12]]), leafM, around(o, 15, 2.5));
     }
-  });
+  }
   const far = add(solidGeo(farB), solidM); far.userData.noShadow = true;
   // Mill sails.
   const sb = { p: [], n: [], uv: [], c: [], e: [], i: [] };
@@ -468,7 +508,8 @@ export async function makeScenery({ calm, phone, slow = false }) {
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: COMMON + 'varying vec3 d; void main(){ vec3 v = normalize(d); vec3 c = skyCol(v); vec3 q = abs(v - sunD * dot(v, sunD)); if (dot(v, sunD) > 0. && max(max(q.x, q.y), q.z) < .034) c = sunC * 1.5; gl_FragColor = vec4(c, 1.); }',
   }));
-  sky.renderOrder = -3; sky.frustumCulled = false;
+  // Last of the solid things, so it is only worked out where nothing stands in front of it.
+  sky.renderOrder = 1; sky.frustumCulled = false;
   const cl = [], CS = 13;
   for (let z = -46; z < 16; z++) for (let x = -34; x < 34; x++) if (noise(x / 3.4, z / 3.4, 71) * 0.7 + noise(x / 1.5, z / 1.5, 72) * 0.3 > 0.585) cl.push(x * CS, z * CS);
   const cg = new THREE.InstancedBufferGeometry(), cb = new THREE.BoxGeometry(CS + 0.02, 5, CS + 0.02);
@@ -501,7 +542,7 @@ export async function makeScenery({ calm, phone, slow = false }) {
   // ---- shadows: seen from the sun, only the part around you ----
   const sunCam = new THREE.OrthographicCamera(-42, 42, 42, -42, 1, 190), lastSh = V(1e9, 0, 0), white = new THREE.Color();
   function shadows(renderer, x, z) {
-    if (Math.hypot(x - lastSh.x, z - lastSh.z) < 2.5) return;
+    if (Math.hypot(x - lastSh.x, z - lastSh.z) < 4) return false;
     lastSh.set(x, 0, z);
     const c = V(x, 4, z - 24);
     sunCam.position.copy(c).addScaledVector(sunDir, 95); sunCam.lookAt(c); sunCam.updateMatrixWorld();
@@ -516,6 +557,7 @@ export async function makeScenery({ calm, phone, slow = false }) {
     U.shMap.value = shRT.depthTexture;
     for (const m of solids) m.material = m.userData.mats[0];
     hide.forEach(m => { m.visible = true; });
+    return true;
   }
 
   // ---- walking ----
@@ -523,13 +565,13 @@ export async function makeScenery({ calm, phone, slow = false }) {
   const ground = t => { let s = 0, n = 0; for (let a = -3; a <= 3; a++) for (const o of [-0.6, 0.6]) { const k = t + a; s += h(Math.floor(pathX(k) + o), Math.floor(k)) + 1; n++; } return s / n; };
   const LOOK = [[0, 7, 4], [34, 4, 3], [66, -4, 3], [100, -5, 5], [122, 0, 3], [146, 3, 3], [168, -1, 4], [181, 2, 5]];
   const along = (t, i) => { let a = LOOK[0], b = LOOK.at(-1); for (let k = 0; k < LOOK.length - 1; k++) if (t >= LOOK[k][0] && t <= LOOK[k + 1][0]) { a = LOOK[k]; b = LOOK[k + 1]; } return a === b ? a[i] : mix(a[i], b[i], smooth(a[0], b[0], t)); };
-  let walked = 0, eyeY = null, yaw = 0, pitch = 0, first = true;
+  let turnM = 0, dry = true, walked = 0, eyeY = null, yaw = 0, pitch = 0, first = true;
   const c1 = C(), c2 = C(), ray = V(), hit = V(), tmp = V();
   const tone = (t, k, out) => { let i = 0; while (i < AIR.length - 2 && t > AIR[i + 1].t) i++; const a = AIR[i], b = AIR[i + 1], m = smooth(a.t, b.t, t); return typeof a[k] === 'number' ? mix(a[k], b[k], m) : out.set(a[k]).lerp(c2.set(b[k]), m); };
 
   return {
     scene, camera, U,
-    size(W, H, ratio) { camera.aspect = W / H; camera.fov = W / H < 1 ? 70 : 56; camera.updateProjectionMatrix(); const q = ratio * (phone ? 0.5 : 0.6); mirRT.setSize(Math.ceil(W * q), Math.ceil(H * q)); moteU.px.value = H * ratio / 2 / Math.tan(camera.fov * deg / 2); },
+    size(W, H, ratio) { camera.aspect = W / H; camera.fov = W / H < 1 ? 70 : 56; camera.updateProjectionMatrix(); const q = ratio * (phone ? 0.45 : 0.55); mirRT.setSize(Math.ceil(W * q), Math.ceil(H * q)); moteU.px.value = H * ratio / 2 / Math.tan(camera.fov * deg / 2); },
     // Coming back from another part of the page: stand there at once, do not run the whole way.
     jump() { first = true; },
     // p: how much of the walk is done, 0 to 1. turn: looking around by dragging. mouse: -0.5 to 0.5
@@ -563,9 +605,10 @@ export async function makeScenery({ calm, phone, slow = false }) {
       moteU.eye.value.copy(camera.position); moteU.dusk.value = smooth(140, 170, t);
       sky.position.copy(camera.position); clouds.position.x = ((time * 0.9) % 60) - 30; clouds.position.z = -t * 0.8;
       sails.rotation.z = -time * 0.45;
-      shadows(renderer, camera.position.x, camera.position.z);
+      const shaded = shadows(renderer, camera.position.x, camera.position.z);
       // No water to see in the middle of the forest.
-      if (t < 88 || t > 122) mirror(renderer);
+      // The waves remember where the mirror picture was taken from, so every second frame is enough.
+      if (t < 88 || t > 122) { if (first || dry || ++turnM > 1 && !shaded || turnM > 2) { thin(0.6); mirror(renderer); turnM = 0; } dry = false; } else dry = true;
 
       tmp.copy(camera.position).addScaledVector(sunDir, 400).project(camera);
       air.sunP.set(Math.max(-0.15, Math.min(1.15, tmp.x * 0.5 + 0.5)), Math.max(-0.1, Math.min(1.1, tmp.y * 0.5 + 0.5)));
@@ -576,6 +619,7 @@ export async function makeScenery({ calm, phone, slow = false }) {
       air.lampP.set(spot.x * 0.5 + 0.5, spot.y * 0.5 + 0.5);
       const front = tmp.copy(sunDir).dot(ray.set(0, 0, -1).applyQuaternion(camera.quaternion)) > 0 ? 1 : 0;
       air.set({ sunI: tone(t, 'rays') * front, lampI: 0.7 * on });
+      thin(1);
       air.ao(1.7, 45, 120, 1);
       air.render(scene, camera);
       first = false;

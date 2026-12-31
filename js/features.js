@@ -35,6 +35,8 @@ async function stargazing() {
     return { lon, lat, size, a: '#' + colors[0], b: '#' + colors.at(-1), stars, lines, when: when.map(x => Math.min(x, far) / far), lit: 0, on: false };
   });
   const field = [...Array(420)].map((_, i) => [rnd(i, 1, 70) * 240 - 120, rnd(i, 2, 70) * 105 - 72, rnd(i, 3, 70) ** 3, rnd(i, 4, 70) * 6.28]);
+  // The glow around a star, painted once per colour.
+  const shines = {}, shine = col => shines[col] ??= (() => { const p = document.createElement('canvas'); p.width = p.height = 48; const g = p.getContext('2d'), r = g.createRadialGradient(24, 24, 0, 24, 24, 24); r.addColorStop(0, col); r.addColorStop(1, '#0000'); g.fillStyle = r; g.fillRect(0, 0, 48, 48); return p; })();
   let next = 1.2, look = 0, lookY = 0, w = 1, h = 1; const Z = () => Math.max(w / 74, h / 46);
   const place = (lon, lat, x = 0, y = 0, s = 0) => { const z = Z(); return [w / 2 + (lon - look + x * s / 2) * z, h * 0.42 - (lat - lookY + y * s / 2) * z]; };
   return {
@@ -59,7 +61,7 @@ async function stargazing() {
         for (const [a, b] of k.lines) { const f = Math.min(glow(a), glow(b)), g = c.createLinearGradient(...pts[a], ...pts[b]); g.addColorStop(0, k.a); g.addColorStop(1, k.b); c.strokeStyle = COLD; c.lineWidth = 1; c.globalAlpha = 0.13 * (1 - f); c.beginPath(); c.moveTo(...pts[a]); c.lineTo(...pts[b]); c.stroke(); if (f > 0) { c.strokeStyle = g; c.globalAlpha = 0.5 * f; c.lineWidth = 1.4; c.stroke(); } }
         c.globalCompositeOperation = 'lighter';
         pts.forEach(([x, y], i) => { const f = glow(i), tw = 0.88 + 0.12 * Math.sin(t * 2 + i * 1.7 + k.lon), fresh = clamp(1 - Math.abs(k.lit * 1.35 - k.when[i] - 0.12) * 6) * (k.on ? 1 : 0), s = 1.4 + f * 1.1; const col = f > 0.02 ? (i % 2 ? k.a : k.b) : COLD;
-          if (f > 0.02) { const q = (7 + fresh * 9) * (z / 9), g = c.createRadialGradient(x, y, 0, x, y, q); g.addColorStop(0, col); g.addColorStop(1, '#0000'); c.globalAlpha = (0.3 + fresh * 0.4) * f * tw; c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); }
+          if (f > 0.02) { const q = (7 + fresh * 9) * (z / 9); c.globalAlpha = (0.3 + fresh * 0.4) * f * tw; c.drawImage(shine(col), x - q, y - q, q * 2, q * 2); }
           c.globalAlpha = (0.38 + 0.57 * f) * tw; c.fillStyle = f > 0.5 ? '#fff' : col; c.fillRect(x - s, y - s, s * 2, s * 2); });
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
@@ -97,7 +99,7 @@ async function book() {
       c.fillStyle = '#1b1b24'; c.fillRect(0, 0, w, h);
       const p = pics[page]; if (p instanceof Image) {
         const z = Math.max(w / (p.width * PAGES[page][3]), h / p.height * 1.02), pw = p.width * z, ph = p.height * z, hold = (a, room, size) => clamp(room / 2 - a * size, room - size, 0);
-        c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.globalAlpha = ease(turn); c.drawImage(p, hold(at[0], w, pw), hold(at[1], h, ph), pw, ph); c.globalAlpha = 1;
+        c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'medium'; c.globalAlpha = ease(turn); c.drawImage(p, hold(at[0], w, pw), hold(at[1], h, ph), pw, ph); c.globalAlpha = 1;
       }
       const g = c.createLinearGradient(0, h - 74, 0, h); g.addColorStop(0, '#0000'); g.addColorStop(1, '#000c'); c.fillStyle = g; c.fillRect(0, h - 74, w, 74);
       c.font = `16px ${FONT}`; c.textBaseline = 'alphabetic'; c.fillStyle = '#fff'; c.fillText(PAGES[page][0], 18, h - 18);

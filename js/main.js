@@ -185,15 +185,25 @@ $('#gallery').addEventListener('keydown', e => { if (e.key === 'ArrowLeft') show
 
 // ---- which part of the page are we at ----
 const sections = $$('[data-view]');
-let spots = [];
-function measure() { spots = sections.map(s => { const r = s.getBoundingClientRect(); return [r.top + scrollY, r.height]; }); place(); }
+let spots = [], covers = [], landTop = 1, scrolled = null, heroSeen = -1;
+const heroIn = $('.hero-in');
+// Everything about sizes is looked up here once, so that scrolling itself only has to compare numbers.
+function measure() {
+  const box = s => { const r = s.getBoundingClientRect(); return [r.top + scrollY, r.height]; }, ends = s => { const [t, h] = box($(s)); return [t, t + h]; };
+  spots = sections.map(box); landTop = $('#land').offsetTop;
+  // Parts of the page that hide the 3D picture completely. On a phone the way up is one of them.
+  const phone = innerWidth < 820, made = ends('.made');
+  covers = [phone ? [ends('.road')[0], made[1]] : made, ends('#gallery')];
+  if (phone) covers.push(ends('.origins-in'), ends('.land .col'), ends('.pack .col'));
+  place();
+}
 function place() {
-  const y = scrollY + innerHeight / 2;
-  document.body.classList.toggle('scrolled', scrollY > innerHeight * 0.55);
-  const seen = Math.max(0, Math.min(1, 1.25 - scrollY / innerHeight * 2.3)), top = $('.hero-in');
-  top.style.opacity = seen; top.style.visibility = seen ? '' : 'hidden';
+  const y = scrollY + innerHeight / 2, down = scrollY > innerHeight * 0.55;
+  if (down !== scrolled) document.body.classList.toggle('scrolled', scrolled = down);
+  const seen = Math.max(0, Math.min(1, 1.25 - scrollY / innerHeight * 2.3));
+  if (seen !== heroSeen) { heroSeen = seen; heroIn.style.opacity = seen; heroIn.style.visibility = seen ? '' : 'hidden'; }
   if (!world || !spots.length) return;
-  world.walk(scrollY / Math.max(1, $('#land').offsetTop - innerHeight * 0.62));
+  world.walk(scrollY / Math.max(1, landTop - innerHeight * 0.62));
   let i = spots.findIndex(([t, h]) => y < t + h);
   if (i < 0) i = spots.length - 1;
   // Hold still inside a section, move over during the screen half around its edge.
@@ -202,9 +212,7 @@ function place() {
   if (into < zone && i > 0) world.look(view(i - 1), view(i), 0.5 + 0.5 * Math.max(0, into) / zone);
   else if (out < zone && i < spots.length - 1) world.look(view(i), view(i + 1), 0.5 - 0.5 * out / zone);
   else world.look(view(i), view(i), 0);
-  const g = $('#gallery').getBoundingClientRect(), m = $('.made').getBoundingClientRect();
-  const covered = r => r.top <= 0 && r.bottom >= innerHeight;
-  world.pause(covered(g) || covered(m));
+  world.pause(covers.some(([a, b]) => a <= scrollY && b >= scrollY + innerHeight));
 }
 addEventListener('scroll', place, { passive: true });
 addEventListener('resize', measure);
@@ -284,11 +292,15 @@ function sow() {
 choose('nimbus');
 
 // ---- the 3D part comes last, the page already works without it ----
-import('./scene.js')
+const scene = import('./scene.js')
   .then(m => m.startScene($('#world'), { calm, eyes: eyeCount(), open: isOpen(), onLand }))
   .then(w => { world = w; window.jeepack = w; w.setOrigin(origin); document.body.classList.add('has-world'); measure(); sow(); })
   .catch(err => { console.warn('The 3D view could not start, showing a picture instead.', err); document.body.classList.add('no-world'); });
 
 // ---- the way up and the things we made ----
-import('./steps.js').then(m => { m.startSteps($('.steps')); measure(); });
+import('./steps.js').then(async m => {
+  const ready = m.startSteps($('.steps')); measure();
+  // Get the blocks ready once the first picture stands, so they do not hold up the scrolling later.
+  await scene; setTimeout(ready, 900);
+});
 import('./features.js').then(m => m.startFeatures($('.made')));
