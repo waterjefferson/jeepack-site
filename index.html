@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jeepack Origins</title>
+<meta name="description" content="A new era of Minecraft adventure modpacks. Four Origins, twelve Eyes and a long road to The End. Out on 5 January 2027.">
+<meta property="og:title" content="Jeepack Origins">
+<meta property="og:description" content="A new era of Minecraft adventure modpacks. Four Origins, twelve Eyes and a long road to The End. Out on 5 January 2027.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://waterjefferson.github.io/jeepack-site/">
+<meta property="og:image" content="https://waterjefferson.github.io/jeepack-site/assets/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#07090c">
+<link rel="icon" type="image/png" href="assets/icons/favicon.png">
+<link rel="preload" href="assets/font/jeepack-small-caps.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+<link rel="modulepreload" href="vendor/three.module.min.js">
+</head>
+<body data-origin="nimbus">
+<a class="skip" href="#pack">Skip to the text</a>
+
+<div class="stage" aria-hidden="true"><canvas id="world"></canvas></div>
+
+<header class="nav">
+  <a class="nav-logo" href="#top"><img src="assets/img/logo.webp" alt="Jeepack Origins, back to the top" width="1400" height="408"></a>
+  <nav aria-label="Page">
+    <a href="#pack">The pack</a>
+    <a href="#land">World</a>
+    <a href="#origins">Origins</a>
+    <a href="#gallery">Pictures</a>
+    <a href="#download">Download</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero" id="top" data-view="walk">
+  <div class="hero-in">
+  <h1><img src="assets/img/logo.webp" alt="Jeepack Origins" width="1400" height="408" fetchpriority="high"></h1>
+  <div class="hero-foot">
+    <div class="hero-text">
+      <p class="lead">A new era of Minecraft adventure modpacks</p>
+    </div>
+    <div class="hero-clock">
+      <p class="clock-label" data-open-text="The download is open">Download opens in</p>
+      <div class="clock" data-clock></div>
+      <a class="btn" href="#download">See the portal</a>
+    </div>
+  </div>
+  </div>
+</section>
+
+<section class="pack" id="pack" data-view="walk">
+  <div class="col">
+    <h2>It takes a while to get to The End</h2>
+    <p>Jeepack is about 350 mods, tied together so that each thing you make leads to the next. Trees need an axe, so your first evening goes into flint. Iron tools come out of a Create press. Diamond gear stays locked until you have won your first Eye.</p>
+    <p>There are twelve Eyes in three tiers. Most of them belong to bosses, and for some you can choose who to fight. The rest you earn by exploring caves or building machines. The portal takes all twelve.</p>
+    <p>You can play it alone. It is better with friends: dodging, healing, burning and standing in front are four different jobs.</p>
+  </div>
+</section>
+
+<div class="lookout" data-view="walk" aria-hidden="true"></div>
+
+<section class="land" id="land" data-view="world" aria-labelledby="land-h">
+  <div class="col">
+    <h2 id="land-h">Try your own seed</h2>
+    <p>Type anything and watch the land grow. The hills and coasts are worked out right here with the same maths and settings as the pack, so the same seed gives you this land in the game.</p>
+    <form class="seed" id="seed-form">
+      <label for="seed">Seed</label>
+      <div class="seed-row">
+        <input id="seed" name="seed" type="text" maxlength="32" autocomplete="off" spellcheck="false">
+        <button class="btn" type="submit">Grow</button>
+        <button class="btn quiet" type="button" id="seed-new">Random</button>
+      </div>
+    </form>
+    <dl class="found" id="found" aria-live="polite">
+      <div><dt>Where</dt><dd id="found-at">...</dd></div>
+      <div><dt>Highest block</dt><dd id="found-top">...</dd></div>
+      <div><dt>Mostly</dt><dd id="found-kind">...</dd></div>
+    </dl>
+    <p class="fine">Trees and small rivers will not match block for block. Structures are left for you to find.</p>
+  </div>
+</section>
+
+<section class="road" data-view="steps" aria-labelledby="road-h">
+  <h2 id="road-h">The way up</h2>
+  <ol class="steps">
+    <li data-blocks="stone"><div><h3>Stone Age</h3><p>Knap flint, tie it with plant fiber, and go back for that tree.</p></div><div class="stack"></div></li>
+    <li data-blocks="bronze"><div><h3>Bronze</h3><p>Three copper, one tin. A bronze pickaxe is good enough for diamonds.</p></div><div class="stack"></div></li>
+    <li data-blocks="iron"><div><h3>Iron Age</h3><p>A water wheel, a press and a basin. This is where iron tools come from.</p></div><div class="stack"></div></li>
+    <li data-blocks="eye"><div><h3>First Eye</h3><p>Beat a trial, win the Eye, and diamond gear unlocks.</p></div><div class="stack"></div></li>
+    <li data-blocks="nether"><div><h3>The Nether</h3><p>Netherite, heat for the workshop and six Legendary Beasts.</p></div><div class="stack"></div></li>
+    <li data-blocks="end"><div><h3>Twelve Eyes</h3><p>All twelve go into the frame. Then you jump in.</p></div><div class="stack"></div></li>
+  </ol>
+</section>
+
+<section class="made" aria-labelledby="made-h">
+  <h2 id="made-h">Things we made for it</h2>
+  <article>
+    <canvas data-show="mining" role="img" aria-label="A crack jumps from marker to marker through a vein of diamond ore until the blocks break"></canvas>
+    <div>
+      <h3>Mining</h3>
+      <p>Hit an ore and a crack runs through it. Follow the marker with your crosshair and the vein breaks bit by bit as you go. A friend can start from the other end.</p>
+      <p class="tip">Try it: aim at the marker</p>
+    </div>
+  </article>
+  <article>
+    <canvas data-show="foraging" role="img" aria-label="A field of wheat grows, blooms and is cut in one sweep"></canvas>
+    <div>
+      <h3>Foraging</h3>
+      <p>Take a knife to flowers, mushrooms and crops. Cut in full bloom for more and better food.</p>
+      <p class="tip">Click when it blooms</p>
+    </div>
+  </article>
+  <article>
+    <canvas data-show="stargazing" role="img" aria-label="The night sky of the pack, where constellations light up one after another"></canvas>
+    <div>
+      <h3>Stargazing</h3>
+      <p>Every major boss is a constellation. Beat one and its stars light up for your team.</p>
+      <p class="tip">Point at one to light it</p>
+    </div>
+  </article>
+  <article>
+    <canvas data-show="ghosts" role="img" aria-label="A player falls in a fight with the Warden and floats on as a pale ghost while a friend fights on"></canvas>
+    <div>
+      <h3>Boss ghosts</h3>
+      <p>Die in a boss fight and you stay as a ghost, so you can watch your friends finish it, or not.</p>
+      <p class="tip">Move to fly the ghost</p>
+    </div>
+  </article>
+  <article>
+    <canvas data-show="book" role="img" aria-label="A look around four chapters of the quest book"></canvas>
+    <div>
+      <h3>The quest book</h3>
+      <p>Twelve chapters and hundreds of quests, each chapter laid out as its own place. The building chapter is a house, and every room is a set of quests.</p>
+      <p class="tip">Click for the next chapter</p>
+    </div>
+  </article>
+</section>
+
+<section class="origins" id="origins" data-view="nimbus" aria-labelledby="origins-h">
+  <div class="origins-in">
+    <h2 id="origins-h">Pick an Origin</h2>
+    <p class="origins-lead">You choose when you first join a world. Everyone gets something nobody else has, and something to complain about.</p>
+    <div class="tabs" role="tablist" aria-label="Origins"></div>
+    <div class="panels"></div>
+    <p class="shards"><img src="assets/icons/shard.png" alt="" width="16" height="16"> The rest starts locked. You open it in your skill tree with Elemental Shards.</p>
+  </div>
+</section>
+
+<section class="gallery" id="gallery" data-view="gallery" aria-labelledby="gallery-h">
+  <div class="shots" id="shots"></div>
+  <div class="wheel" id="wheel"></div>
+  <div class="caption">
+    <h2 id="gallery-h">Seen in the pack</h2>
+    <p id="caption" aria-live="polite"></p>
+    <div class="arrows">
+      <button type="button" id="prev" aria-label="Previous picture"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M6 1h2v2H6v1H4v2h2v1h2v2H6V8H4V7H2V3h2V2h2z"/></svg></button>
+      <button type="button" id="next" aria-label="Next picture"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M4 1H2v2h2v1h2v2H4v1H2v2h2V8h2V7h2V3H6V2H4z"/></svg></button>
+    </div>
+  </div>
+</section>
+
+<section class="download" id="download" data-view="download" aria-labelledby="dl-h">
+  <div class="col">
+    <h2 id="dl-h">The portal opens on 5 January</h2>
+    <p id="dl-text">Two Eyes go into the frame every day. When the twelfth is in, you can download the pack.</p>
+    <div class="clock big" data-clock role="timer"></div>
+    <div class="eyes" id="eyes" role="img"></div>
+    <button class="btn btn-big" type="button" id="dl" disabled>Download for CurseForge</button>
+    <p class="when" id="when"></p>
+    <h3>How to install it</h3>
+    <ol class="how">
+      <li>Get the CurseForge app and open Minecraft in it.</li>
+      <li>Choose Create Custom Profile, then Import, and pick the zip.</li>
+      <li>Give the game about 8 GB of memory in the settings.</li>
+      <li>Start it. The first launch takes a few minutes.</li>
+    </ol>
+    <p class="fine">Minecraft Java 1.21.1 with NeoForge. Runs on Windows and Mac, alone or with friends.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Jeepack is a fan project, made by waterjefferson. The Origins are made together with sonflowers.</p>
+  <p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft. The block pictures belong to Mojang, the mods to the people who made them. The shape of the land uses the settings of Tectonic by Apollo (MIT).</p>
+</footer>
+
+<noscript><style>.stage{background:#0d4650 url(assets/img/poster.webp) center/cover}</style></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
